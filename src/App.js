@@ -17,14 +17,25 @@ function App() {
   ]);
 
   const [menuItems, setMenuItems] = useState([
-    { id: 1, name: 'Cà phê đen', price: 25000, active: true, category: 'Cà phê' },
-    { id: 2, name: 'Cà phê sữa', price: 30000, active: true, category: 'Cà phê' },
-    { id: 3, name: 'Bạc xỉu', price: 35000, active: true, category: 'Cà phê' },
-    { id: 4, name: 'Trà đào', price: 40000, active: true, category: 'Trà' },
-    { id: 5, name: 'Sinh tố bơ', price: 45000, active: true, category: 'Sinh tố' }
+    { id: 1, name: 'Cà phê đen', price: 25000, active: true, category: 'Cà phê', recipe: [{ ingredientId: 1, qty: 0.02 }] },
+    { id: 2, name: 'Cà phê sữa', price: 30000, active: true, category: 'Cà phê', recipe: [{ ingredientId: 1, qty: 0.02 }, { ingredientId: 2, qty: 0.05 }] },
+    { id: 3, name: 'Bạc xỉu', price: 35000, active: true, category: 'Cà phê', recipe: [{ ingredientId: 1, qty: 0.015 }, { ingredientId: 2, qty: 0.08 }] },
+    { id: 4, name: 'Trà đào', price: 40000, active: true, category: 'Trà', recipe: [{ ingredientId: 4, qty: 0.02 }, { ingredientId: 3, qty: 0.02 }] },
+    { id: 5, name: 'Sinh tố bơ', price: 45000, active: true, category: 'Sinh tố', recipe: [{ ingredientId: 5, qty: 0.12 }, { ingredientId: 3, qty: 0.02 }] }
+  ]);
+
+  // Shared inventory data
+  const [ingredients, setIngredients] = useState([
+    { id: 1, name: 'Cà phê bột', quantity: 12, unit: 'kg', threshold: 5 },
+    { id: 2, name: 'Sữa tươi', quantity: 24, unit: 'l', threshold: 10 },
+    { id: 3, name: 'Đường', quantity: 8, unit: 'kg', threshold: 5 },
+    { id: 4, name: 'Trà', quantity: 6, unit: 'kg', threshold: 3 },
+    { id: 5, name: 'Bơ', quantity: 4, unit: 'kg', threshold: 2 }
   ]);
 
   const [orders, setOrders] = useState([]);
+
+
 
   const handleLogout = () => {
     setCurrentUser(null);
@@ -57,6 +68,8 @@ function App() {
           menuItems={menuItems}
           setMenuItems={setMenuItems}
           orders={orders}
+          ingredients={ingredients}
+          setIngredients={setIngredients}
           handleLogout={handleLogout}
         />
       )}
@@ -67,6 +80,8 @@ function App() {
           menuItems={menuItems}
           orders={orders}
           setOrders={setOrders}
+          ingredients={ingredients}
+          setIngredients={setIngredients}
           handleLogout={handleLogout}
         />
       )}

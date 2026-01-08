@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { Coffee, Users, ShoppingCart, BarChart3, LogOut, Plus, Edit2, Trash2, Check, X, FileText, PieChart } from 'lucide-react';
+import Inventory from './Inventory';
 
-const AdminDashboard = ({ currentUser, users, setUsers, menuItems, setMenuItems, orders, handleLogout }) => {
+const AdminDashboard = ({ currentUser, users, setUsers, menuItems, setMenuItems, orders, ingredients, setIngredients, handleLogout }) => {
   const [activeTab, setActiveTab] = useState('staff');
   const [editingMenu, setEditingMenu] = useState(null);
   const [showAddForm, setShowAddForm] = useState(false);
   const [showAddStaffForm, setShowAddStaffForm] = useState(false);
-  
+
   // State cho thêm mới
   const [newStaffName, setNewStaffName] = useState('');
   const [newMenuItem, setNewMenuItem] = useState({
@@ -39,6 +40,118 @@ const AdminDashboard = ({ currentUser, users, setUsers, menuItems, setMenuItems,
     });
     return acc;
   }, {});
+
+  // --- THỐNG KÊ DOANH THU THEO NGÀY/THÁNG/NĂM ---
+  const [revenueGranularity, setRevenueGranularity] = useState('month'); // 'day'|'month'|'year'
+  const [selectedYear, setSelectedYear] = useState(new Date().getFullYear());
+  const [selectedMonth, setSelectedMonth] = useState(new Date().getMonth() + 1);
+
+  const getAvailableYears = () => {
+    const yrs = new Set(orders.map(o => new Date(o.date).getFullYear()));
+    yrs.add(new Date().getFullYear());
+    return Array.from(yrs).sort((a,b) => b - a);
+  };
+
+  const aggregateRevenue = (granularity = revenueGranularity) => {
+    const groups = {};
+
+    orders.forEach(order => {
+      const d = new Date(order.date);
+      let key, label;
+
+      if (granularity === 'day') {
+        if (d.getFullYear() !== Number(selectedYear) || (d.getMonth() + 1) !== Number(selectedMonth)) return;
+        key = d.toISOString().slice(0,10); // YYYY-MM-DD
+        label = key;
+      } else if (granularity === 'month') {
+        if (d.getFullYear() !== Number(selectedYear)) return;
+        const m = d.getMonth() + 1;
+        key = `${d.getFullYear()}-${String(m).padStart(2,'0')}`; // YYYY-MM
+        label = `${String(m).padStart(2,'0')}/${d.getFullYear()}`;
+      } else { // year
+        key = `${d.getFullYear()}`;
+        label = key;
+      }
+
+      if (!groups[key]) groups[key] = { label, total: 0 };
+      groups[key].total += order.total;
+    });
+
+    return Object.entries(groups)
+      .map(([k, v]) => ({ key: k, label: v.label, total: v.total }))
+      .sort((a, b) => a.key.localeCompare(b.key));
+  };
+
+  const revenueData = aggregateRevenue();
+  const revenueTotal = revenueData.reduce((s, r) => s + r.total, 0);
+  const availableYears = getAvailableYears();
+
+  const getFilteredOrders = () => {
+    return orders.filter(order => {
+      const d = new Date(order.date);
+      if (revenueGranularity === 'day') {
+        return d.getFullYear() === Number(selectedYear) && (d.getMonth() + 1) === Number(selectedMonth);
+      } else if (revenueGranularity === 'month') {
+        return d.getFullYear() === Number(selectedYear);
+      }
+      return true;
+    });
+  };
+
+  const filteredOrders = getFilteredOrders();
+  const periodInvoiceCount = filteredOrders.length;
+
+  const itemStatsPeriod = filteredOrders.reduce((acc, order) => {
+    order.items.forEach(item => {
+      if (acc[item.name]) {
+        acc[item.name].quantity += item.quantity;
+        acc[item.name].revenue += item.price * item.quantity;
+      } else {
+        acc[item.name] = { quantity: item.quantity, revenue: item.price * item.quantity, category: item.category };
+      }
+    });
+    return acc;
+  }, {});
+
+  const topItems = Object.entries(itemStatsPeriod).map(([name, data]) => ({ name, ...data })).sort((a,b) => b.quantity - a.quantity).slice(0,5);
+
+  // --- Quản lý Hóa đơn cho Admin ---
+  const [invoiceSearch, setInvoiceSearch] = useState('');
+  const [invoiceStart, setInvoiceStart] = useState(''); // YYYY-MM-DD
+  const [invoiceEnd, setInvoiceEnd] = useState('');
+  const [selectedInvoice, setSelectedInvoice] = useState(null);
+
+  const openInvoice = (order) => setSelectedInvoice(order);
+  const closeInvoice = () => setSelectedInvoice(null);
+
+  const printInvoice = (order) => {
+    const w = window.open('', '_blank', 'width=700,height=900');
+    const rows = order.items.map(it => `<tr><td>${it.name}</td><td style="text-align:center">${it.quantity}</td><td style="text-align:right">${it.price.toLocaleString()}đ</td><td style="text-align:right">${(it.price*it.quantity).toLocaleString()}đ</td></tr>`).join('');
+    const html = `<!doctype html><html><head><meta charset="utf-8"><title>Hóa đơn #${order.id}</title><style>body{font-family:Arial,Helvetica,sans-serif;padding:20px}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #eee}</style></head><body><h2>HÓA ĐƠN #${order.id}</h2><p>${new Date(order.date).toLocaleString()}</p><table><thead><tr><th>Tên</th><th style="text-align:center">SL</th><th style="text-align:right">Đơn giá</th><th style="text-align:right">Thành tiền</th></tr></thead><tbody>${rows}</tbody></table><h3 style="text-align:right">Tổng: ${order.total.toLocaleString()}đ</h3></body></html>`;
+    w.document.write(html);
+    w.document.close();
+    w.focus();
+    setTimeout(() => { w.print(); w.close(); }, 400);
+  };
+
+  const filteredInvoices = orders.filter(order => {
+    if (invoiceSearch) {
+      const s = invoiceSearch.toLowerCase();
+      if (!(`${order.id}`.includes(s) || order.staffName.toLowerCase().includes(s))) return false;
+    }
+    if (invoiceStart) {
+      const start = new Date(invoiceStart + 'T00:00:00');
+      if (new Date(order.date) < start) return false;
+    }
+    if (invoiceEnd) {
+      const end = new Date(invoiceEnd + 'T23:59:59');
+      if (new Date(order.date) > end) return false;
+    }
+    return true;
+  });
+
+  const invoiceCount = filteredInvoices.length;
+  const invoiceTotal = filteredInvoices.reduce((s,o) => s + o.total, 0);
 
   // --- XỬ LÝ NHÂN VIÊN ---
   const handleAddStaff = () => {
@@ -133,6 +246,8 @@ const AdminDashboard = ({ currentUser, users, setUsers, menuItems, setMenuItems,
             {[
               { id: 'staff', label: 'Nhân viên', icon: <Users size={18}/> },
               { id: 'menu', label: 'Thực đơn', icon: <Coffee size={18}/> },
+              { id: 'inventory', label: 'Kho', icon: <ShoppingCart size={18}/> },
+              { id: 'invoices', label: 'Hóa đơn', icon: <FileText size={18}/> },
               { id: 'report', label: 'Báo cáo bán hàng', icon: <BarChart3 size={18}/> }
             ].map((tab) => (
               <button
@@ -210,7 +325,10 @@ const AdminDashboard = ({ currentUser, users, setUsers, menuItems, setMenuItems,
             {activeTab === 'menu' && (
               <div>
                 <div className="flex justify-between items-center mb-6">
-                  <h3 className="text-lg font-bold text-gray-800">Quản lý thực đơn</h3>
+                  <div>
+                    <h3 className="text-lg font-bold text-gray-800">Quản lý thực đơn</h3>
+                    <p className="text-sm text-gray-500">Bạn có thể thêm/sửa/xóa món, upload ảnh (placeholder)</p>
+                  </div>
                   <button onClick={() => setShowAddForm(!showAddForm)} className="bg-amber-600 hover:bg-amber-700 text-white px-4 py-2 rounded-lg flex items-center gap-2 transition shadow-sm">
                     {showAddForm ? <X size={18}/> : <Plus size={18}/>} Thêm món mới
                   </button>
@@ -274,9 +392,214 @@ const AdminDashboard = ({ currentUser, users, setUsers, menuItems, setMenuItems,
               </div>
             )}
 
+            {/* --- TAB KHO --- */}
+            {activeTab === 'inventory' && (
+              <div>
+                <div className="flex justify-between items-center mb-6">
+                  <h3 className="text-lg font-bold text-gray-800">Quản lý kho</h3>
+                  <div className="text-sm text-gray-500">Cập nhật số lượng nguyên liệu</div>
+                </div>
+                <Inventory ingredients={ingredients} setIngredients={setIngredients} />
+              </div>
+            )}
+
+            {/* --- TAB HÓA ĐƠN --- */}
+            {activeTab === 'invoices' && (
+              <div>
+                <div className="flex justify-between items-center mb-6">
+                  <h3 className="text-lg font-bold text-gray-800">Danh sách hóa đơn</h3>
+                  <div className="text-sm text-gray-500">Xem, lọc và in hóa đơn</div>
+                </div>
+
+                <div className="bg-white border rounded-xl p-5 mb-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <input placeholder="Tìm theo ID hoặc nhân viên" value={invoiceSearch} onChange={(e) => setInvoiceSearch(e.target.value)} className="border p-2 rounded" />
+                    <input type="date" value={invoiceStart} onChange={(e) => setInvoiceStart(e.target.value)} className="border p-2 rounded" />
+                    <input type="date" value={invoiceEnd} onChange={(e) => setInvoiceEnd(e.target.value)} className="border p-2 rounded" />
+                  </div>
+
+                  <div className="mt-4 flex justify-between items-center">
+                        <div className="text-sm text-gray-600">Số hóa đơn: <strong>{periodInvoiceCount}</strong></div>
+                    <div className="text-sm text-amber-600">Tổng: <strong>{invoiceTotal.toLocaleString()}đ</strong></div>
+                  </div>
+                </div>
+
+                <div className="overflow-x-auto rounded-lg border bg-white">
+                  <table className="w-full text-left">
+                    <thead className="bg-gray-50 text-gray-600 text-sm">
+                      <tr>
+                        <th className="p-3">Mã</th>
+                        <th className="p-3">Thời gian</th>
+                        <th className="p-3">Nhân viên</th>
+                        <th className="p-3">Món</th>
+                        <th className="p-3 text-right">Tổng</th>
+                        <th className="p-3 text-right">Hành động</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y">
+                      {filteredInvoices.slice().reverse().map(order => (
+                        <tr key={order.id} className="hover:bg-gray-50 transition">
+                          <td className="p-3 font-semibold">#{order.id}</td>
+                          <td className="p-3 text-sm text-gray-600">{new Date(order.date).toLocaleString('vi-VN')}</td>
+                          <td className="p-3 text-sm text-gray-700">{order.staffName}</td>
+                          <td className="p-3 text-sm text-gray-700">{order.items.map(i => `${i.name} x${i.quantity}`).join(', ')}</td>
+                          <td className="p-3 text-right font-bold text-amber-600">{order.total.toLocaleString()}đ</td>
+                          <td className="p-3 text-right">
+                            <button onClick={() => openInvoice(order)} className="text-blue-600 text-sm mr-2">Chi tiết</button>
+                            <button onClick={() => printInvoice(order)} className="text-amber-600 text-sm">In</button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Modal cho Admin */}
+                {selectedInvoice && (
+                  <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
+                    <div className="bg-white rounded-xl w-full max-w-2xl p-6 shadow-lg">
+                      <div className="flex justify-between items-center mb-4">
+                        <h3 className="text-lg font-bold">Hóa đơn #{selectedInvoice.id}</h3>
+                        <div className="flex gap-2">
+                          <button onClick={() => printInvoice(selectedInvoice)} className="text-sm bg-amber-600 text-white px-3 py-1 rounded">In</button>
+                          <button onClick={closeInvoice} className="text-sm bg-gray-200 px-3 py-1 rounded">Đóng</button>
+                        </div>
+                      </div>
+
+                      <p className="text-sm text-gray-600 mb-2">Nhân viên: {selectedInvoice.staffName} • {new Date(selectedInvoice.date).toLocaleString()}</p>
+
+                      <div className="overflow-auto mb-4">
+                        <table className="w-full text-left">
+                          <thead>
+                            <tr className="text-sm text-gray-600"><th className="p-2">Tên</th><th className="p-2 text-center">SL</th><th className="p-2 text-right">Đơn giá</th><th className="p-2 text-right">Thành tiền</th></tr>
+                          </thead>
+                          <tbody>
+                            {selectedInvoice.items.map((it, i) => (
+                              <tr key={i}>
+                                <td className="p-2">{it.name}</td>
+                                <td className="p-2 text-center">{it.quantity}</td>
+                                <td className="p-2 text-right">{it.price.toLocaleString()}đ</td>
+                                <td className="p-2 text-right">{(it.price*it.quantity).toLocaleString()}đ</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+
+                      <div className="text-right font-bold text-amber-600">Tổng: {selectedInvoice.total.toLocaleString()}đ</div>
+                    </div>
+                  </div>
+                )}
+
+              </div>
+            )}
+
+            {/* --- TAB CẤU HÌNH HỆ THỐNG --- */}
+
             {/* --- TAB BÁO CÁO (Đã tích hợp xem món nhân viên đã bán) --- */}
             {activeTab === 'report' && (
               <div className="space-y-10">
+                {/* Phần 0: Thống kê doanh thu (ngày/tháng/năm) */}
+                <section className="mb-6">
+                  <div className="flex items-center justify-between mb-4">
+                    <div className="flex items-center gap-3">
+                      <div className="bg-amber-100 p-2 rounded-lg text-amber-600"><PieChart size={24}/></div>
+                      <div>
+                        <h3 className="text-xl font-bold text-gray-800">Thống kê doanh thu</h3>
+                        <p className="text-sm text-gray-500">Tổng: <strong className="text-amber-600">{revenueTotal.toLocaleString()}đ</strong></p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-3">
+                      <div className="inline-flex rounded bg-gray-100 p-1">
+                        {['day','month','year'].map(g => (
+                          <button key={g} onClick={() => setRevenueGranularity(g)} className={`px-3 py-1 text-sm font-medium ${revenueGranularity === g ? 'bg-amber-600 text-white rounded' : 'text-gray-600'}`}>
+                            {g === 'day' ? 'Ngày' : g === 'month' ? 'Tháng' : 'Năm'}
+                          </button>
+                        ))}
+                      </div>
+
+                      <select value={selectedYear} onChange={(e) => setSelectedYear(e.target.value)} className="border p-1 rounded">
+                        {availableYears.map(y => <option key={y} value={y}>{y}</option>)}
+                      </select>
+
+                      {revenueGranularity === 'day' && (
+                        <select value={selectedMonth} onChange={(e) => setSelectedMonth(e.target.value)} className="border p-1 rounded">
+                          {Array.from({length:12}).map((_,i) => <option key={i+1} value={i+1}>{i+1}</option>)}
+                        </select>
+                      )}
+
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="col-span-2 bg-white p-4 rounded-xl border">
+                      {/* Pie chart for revenue distribution (top slices) */}
+                      <div className="flex gap-4 items-center">
+                        <div className="w-44 h-44">
+                          <svg viewBox="0 0 120 120" className="w-full h-full">
+                            <g transform="translate(60,60)">
+                              {(() => {
+                                const data = revenueData.slice().sort((a,b) => b.total - a.total).slice(0,6).map(r => r.total);
+                                const labels = revenueData.slice().sort((a,b) => b.total - a.total).slice(0,6).map(r => r.label);
+                                const total = data.reduce((s, n) => s + n, 0) || 1;
+                                const R = 44;
+                                const C = 2 * Math.PI * R;
+                                let offset = 0;
+                                const colors = ['#f59e0b','#f97316','#fb7185','#60a5fa','#34d399','#a78bfa'];
+                                return data.map((val, idx) => {
+                                  const frac = val / total;
+                                  const dash = `${(frac * C).toFixed(2)} ${C.toFixed(2)}`;
+                                  const out = (
+                                    <circle key={idx} r={R} cx={0} cy={0} fill="transparent" stroke={colors[idx % colors.length]} strokeWidth={40}
+                                      strokeDasharray={dash} strokeDashoffset={-offset} transform="rotate(-90)" />
+                                  );
+                                  offset += frac * C;
+                                  return out;
+                                });
+                              })()}
+                            </g>
+                          </svg>
+                        </div>
+
+                        <div className="flex-1">
+                          <p className="text-sm text-gray-500 mb-2">Top phân bổ doanh thu</p>
+                          <div className="space-y-2">
+                            {(revenueData.slice().sort((a,b) => b.total - a.total).slice(0,6)).map((r,idx) => (
+                              <div key={r.key} className="flex justify-between items-center">
+                                <div className="flex items-center gap-2">
+                                  <div className={`w-3 h-3 rounded`} style={{ background: ['#f59e0b','#f97316','#fb7185','#60a5fa','#34d399','#a78bfa'][idx % 6] }} />
+                                  <div className="text-sm text-gray-700">{r.label}</div>
+                                </div>
+                                <div className="text-sm text-gray-600">{r.total.toLocaleString()}đ</div>
+                              </div>
+                            ))}
+                            {revenueData.length === 0 && <p className="text-gray-400 italic">Không có dữ liệu</p>}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="bg-white p-4 rounded-xl border">
+                      <p className="text-sm text-gray-500 mb-2">Chi tiết</p>
+                      <div className="space-y-2 max-h-32 overflow-auto">
+                        <div className="flex justify-between text-gray-700">
+                          <div className="text-sm">Số hóa đơn</div>
+                          <div className="font-semibold text-amber-600">{invoiceCount}</div>
+                        </div>
+                        {revenueData.length === 0 ? <p className="text-gray-400 italic">Không có dữ liệu</p> : (
+                          revenueData.map(r => (
+                            <div key={r.key} className="flex justify-between">
+                              <div className="text-sm text-gray-700 truncate pr-2">{r.label}</div>
+                              <div className="font-semibold text-amber-600">{r.total.toLocaleString()}đ</div>
+                            </div>
+                          ))
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
                 {/* Phần 1: Thống kê món ăn */}
                 <section>
                   <div className="flex items-center gap-3 mb-5">
